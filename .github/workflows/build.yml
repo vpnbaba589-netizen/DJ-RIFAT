@@ -1,0 +1,554 @@
+name: Build DJ RIFAT APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Generate All Project Files
+        run: |
+          mkdir -p app/src/main/java/com/dj/rifat/multicall
+          mkdir -p app/src/main/assets
+          mkdir -p app/src/main/res/mipmap
+
+          if [ -f icon.png ]; then
+            cp icon.png app/src/main/res/mipmap/ic_launcher.png
+            cp icon.png app/src/main/assets/applogo.png
+          elif [ -f icon.jpg ]; then
+            cp icon.jpg app/src/main/res/mipmap/ic_launcher.jpg
+            cp icon.jpg app/src/main/assets/applogo.jpg
+          elif [ -f icon.jpeg ]; then
+            cp icon.jpeg app/src/main/res/mipmap/ic_launcher.jpeg
+            cp icon.jpeg app/src/main/assets/applogo.jpeg
+          fi
+
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.enableJetifier=true
+          EOF
+
+          cat << 'EOF' > settings.gradle
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "DJRIFATMultiCall"
+          include ':app'
+          EOF
+
+          cat << 'EOF' > build.gradle
+          plugins {
+              id 'com.android.application' version '8.2.2' apply false
+              id 'org.jetbrains.kotlin.android' version '1.9.22' apply false
+          }
+          EOF
+
+          cat << 'EOF' > app/build.gradle
+          plugins {
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
+          }
+          android {
+              namespace 'com.dj.rifat.multicall'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.dj.rifat.multicall"
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = '17' }
+          }
+          dependencies {
+              implementation 'androidx.appcompat:appcompat:1.7.0'
+              implementation 'androidx.core:core-ktx:1.13.1'
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.CAMERA"/>
+              <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+              <queries>
+                  <package android:name="com.facebook.orca"/>
+                  <intent>
+                      <action android:name="android.intent.action.VIEW"/>
+                      <data android:scheme="https"/>
+                  </intent>
+              </queries>
+              <application
+                  android:icon="@mipmap/ic_launcher"
+                  android:allowBackup="true"
+                  android:label="DJ RIFAT MultiCall"
+                  android:theme="@style/Theme.AppCompat.NoActionBar"
+                  android:usesCleartextTraffic="true">
+                  <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+                  <activity android:name=".Slot1Activity" android:process=":slot1" android:screenOrientation="portrait"/>
+                  <activity android:name=".Slot2Activity" android:process=":slot2" android:screenOrientation="portrait"/>
+                  <activity android:name=".Slot3Activity" android:process=":slot3" android:screenOrientation="portrait"/>
+                  <activity android:name=".Slot4Activity" android:process=":slot4" android:screenOrientation="portrait"/>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/dj/rifat/multicall/MainActivity.kt
+          package com.dj.rifat.multicall
+
+          import android.annotation.SuppressLint
+          import android.content.Intent
+          import android.os.Bundle
+          import android.webkit.JavascriptInterface
+          import android.webkit.WebChromeClient
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import androidx.appcompat.app.AppCompatActivity
+
+          class MainActivity : AppCompatActivity() {
+              private lateinit var web: WebView
+
+              @SuppressLint("SetJavaScriptEnabled")
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  requestPermissions(arrayOf(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO), 100)
+
+                  web = WebView(this)
+                  web.settings.javaScriptEnabled = true
+                  web.settings.domStorageEnabled = true
+                  web.settings.mediaPlaybackRequiresUserGesture = false
+                  web.settings.allowFileAccess = true
+                  web.webChromeClient = WebChromeClient()
+                  web.webViewClient = WebViewClient()
+                  web.addJavascriptInterface(Bridge(), "AndroidBridge")
+                  setContentView(web)
+                  web.loadUrl("file:///android_asset/index.html")
+              }
+
+              inner class Bridge {
+                  @JavascriptInterface
+                  fun openSlot(slot: Int, link: String, email: String) {
+                      val cls = when (slot) {
+                          1 -> Slot1Activity::class.java
+                          2 -> Slot2Activity::class.java
+                          3 -> Slot3Activity::class.java
+                          else -> Slot4Activity::class.java
+                      }
+                      startActivity(Intent(this@MainActivity, cls).apply {
+                          putExtra("link", link)
+                          putExtra("email", email)
+                      })
+                  }
+
+                  @JavascriptInterface
+                  fun endAll() {
+                      sendBroadcast(Intent("com.dj.rifat.ACTION_END_ALL").setPackage(packageName))
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/dj/rifat/multicall/BaseSlotActivity.kt
+          package com.dj.rifat.multicall
+
+          import android.annotation.SuppressLint
+          import android.content.BroadcastReceiver
+          import android.content.Context
+          import android.content.Intent
+          import android.content.IntentFilter
+          import android.os.Build
+          import android.os.Bundle
+          import android.webkit.WebChromeClient
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.core.content.ContextCompat
+
+          abstract class BaseSlotActivity : AppCompatActivity() {
+              abstract val slotId: Int
+              private lateinit var web: WebView
+
+              private val endReceiver = object : BroadcastReceiver() {
+                  override fun onReceive(context: Context?, intent: Intent?) {
+                      if (intent?.action == "com.dj.rifat.ACTION_END_ALL") {
+                          web.evaluateJavascript("window.__DJ_END_CALL && window.__DJ_END_CALL();", null)
+                          finish()
+                      }
+                  }
+              }
+
+              @SuppressLint("SetJavaScriptEnabled")
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                      WebView.setDataDirectorySuffix("dj_rifat_session_$slotId")
+                  }
+                  requestPermissions(arrayOf(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO), 200 + slotId)
+
+                  web = WebView(this)
+                  web.settings.javaScriptEnabled = true
+                  web.settings.domStorageEnabled = true
+                  web.settings.databaseEnabled = true
+                  web.settings.mediaPlaybackRequiresUserGesture = false
+                  web.settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+                  web.webChromeClient = object : WebChromeClient() {
+                      override fun onPermissionRequest(request: android.webkit.PermissionRequest?) {
+                          if (request != null) {
+                              request.grant(request.resources)
+                          }
+                      }
+                  }
+                  web.webViewClient = object : WebViewClient() {
+                      override fun onPageFinished(view: WebView?, url: String?) {
+                          super.onPageFinished(view, url)
+                          try {
+                              val js = assets.open("autoJoin.js").bufferedReader().use { it.readText() }
+                              web.evaluateJavascript(js, null)
+                          } catch (_: Exception) {}
+                      }
+                      override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                          if (url == null) return false
+                          if (url.startsWith("intent:")) {
+                              try { startActivity(Intent.parseUri(url, Intent.URI_INTENT_SCHEME)); return true } catch (_: Exception) { return true }
+                          }
+                          return false
+                      }
+                  }
+                  setContentView(web)
+                  val link = intent.getStringExtra("link") ?: ""
+                  if (link.isNotBlank()) web.loadUrl(link) else web.loadUrl("https://www.messenger.com/")
+                  ContextCompat.registerReceiver(this, endReceiver, IntentFilter("com.dj.rifat.ACTION_END_ALL"), ContextCompat.RECEIVER_NOT_EXPORTED)
+              }
+
+              override fun onDestroy() {
+                  try { unregisterReceiver(endReceiver) } catch (_: Exception) {}
+                  super.onDestroy()
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/dj/rifat/multicall/Slot1Activity.kt
+          package com.dj.rifat.multicall
+          class Slot1Activity : BaseSlotActivity() { override val slotId = 1 }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/dj/rifat/multicall/Slot2Activity.kt
+          package com.dj.rifat.multicall
+          class Slot2Activity : BaseSlotActivity() { override val slotId = 2 }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/dj/rifat/multicall/Slot3Activity.kt
+          package com.dj.rifat.multicall
+          class Slot3Activity : BaseSlotActivity() { override val slotId = 3 }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/dj/rifat/multicall/Slot4Activity.kt
+          package com.dj.rifat.multicall
+          class Slot4Activity : BaseSlotActivity() { override val slotId = 4 }
+          EOF
+
+          cat << 'EOF' > app/src/main/assets/autoJoin.js
+          (function () {
+            let joined = false;
+            const JOIN = ['join','join call','join audio','join video','join voice','audio call','join chat','answer','accept'];
+            const END  = ['end','leave','hang up','end call'];
+            function vis(el){ if(!el) return false; const r=el.getBoundingClientRect(); const s=getComputedStyle(el); return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'; }
+            function clickJoin(){
+              if(joined) return;
+              const nodes=document.querySelectorAll('[role="button"],button,div[tabindex="0"],a');
+              for(const n of nodes){
+                const t=((n.innerText||n.textContent||'')+'').trim().toLowerCase();
+                const a=(n.getAttribute('aria-label')||'').toLowerCase();
+                if(JOIN.some(k=>t.includes(k)||a.includes(k))&&vis(n)){ n.click(); joined=true; return; }
+              }
+            }
+            window.__DJ_END_CALL=function(){
+              const nodes=document.querySelectorAll('[role="button"],button,div[tabindex="0"]');
+              for(const n of nodes){
+                const t=((n.innerText||n.textContent||'')+'').trim().toLowerCase();
+                const a=(n.getAttribute('aria-label')||'').toLowerCase();
+                if(END.some(k=>t.includes(k)||a.includes(k))&&vis(n)){ n.click(); }
+              }
+            };
+            setInterval(clickJoin,1500);
+            setTimeout(clickJoin,800);
+          })();
+          EOF
+
+          cat << 'EOF' > app/src/main/assets/index.html
+          <!DOCTYPE html>
+          <html lang="bn">
+          <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+          <title>DJ RIFAT — 4 ID Multi Call</title>
+          <style>
+          *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+          :root{
+            --red:#ff2b2b; --blue:#00b4ff; --yellow:#ffea00;
+            --green:#22c55e; --purple:#b026ff; --cyan:#00fff0;
+            --white:#fff; --gold:#d4af37;
+          }
+          html,body{
+            height:100%;width:100%;
+            font-family:system-ui,Roboto,sans-serif;
+            color:#fff;overflow:hidden;
+            background:#03050c;
+            background-image:
+              radial-gradient(circle at 15% 20%, rgba(255,43,43,.35), transparent 40%),
+              radial-gradient(circle at 85% 25%, rgba(0,180,255,.35), transparent 42%),
+              radial-gradient(circle at 20% 85%, rgba(255,234,0,.30), transparent 42%),
+              radial-gradient(circle at 85% 85%, rgba(176,38,255,.35), transparent 42%);
+            background-size:200% 200%;
+            animation:djLaserBg 4s linear infinite;
+          }
+          @keyframes djLaserBg{
+            0%{background-position:0% 0%}
+            25%{background-position:100% 0%}
+            50%{background-position:100% 100%}
+            75%{background-position:0% 100%}
+            100%{background-position:0% 0%}
+          }
+          body{display:flex;flex-direction:column;position:relative}
+          body::before{
+            content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+            background:repeating-linear-gradient(
+              115deg, transparent 0 40px, rgba(255,255,255,.03) 40px 44px
+            );
+            animation:laserSweep 2.5s linear infinite;
+          }
+          @keyframes laserSweep{from{transform:translateX(-60px)}to{transform:translateX(60px)}}
+          header,.bar,main,footer{position:relative;z-index:1}
+          header{
+            display:flex;align-items:center;gap:8px;padding:6px 9px;
+            background:rgba(5,8,18,.92);
+            border-bottom:3px solid;
+            border-image:linear-gradient(90deg,var(--red),var(--yellow),var(--green),var(--cyan),var(--blue),var(--purple),var(--red)) 1;
+            animation:headerDisco 1.2s linear infinite;
+          }
+          @keyframes headerDisco{
+            0%{box-shadow:0 0 14px var(--red),0 0 30px var(--blue)}
+            25%{box-shadow:0 0 18px var(--yellow),0 0 34px var(--green)}
+            50%{box-shadow:0 0 18px var(--cyan),0 0 34px var(--purple)}
+            75%{box-shadow:0 0 18px var(--blue),0 0 34px var(--red)}
+            100%{box-shadow:0 0 14px var(--red),0 0 30px var(--blue)}
+          }
+          .logo{
+            width:38px;height:38px;border-radius:10px;border:2px solid #fff;
+            background:#090e1c;display:grid;place-items:center;
+            color:#fff;font-weight:900;font-size:14px;overflow:hidden;padding:0;
+            animation:logoBeat .6s infinite alternate;
+          }
+          .logo img{width:100%;height:100%;object-fit:cover;border-radius:8px;display:block}
+          @keyframes logoBeat{
+            0%{border-color:var(--red);box-shadow:0 0 8px var(--red)}
+            33%{border-color:var(--cyan);box-shadow:0 0 18px var(--cyan)}
+            66%{border-color:var(--yellow);box-shadow:0 0 18px var(--yellow)}
+            100%{border-color:var(--blue);box-shadow:0 0 20px var(--blue)}
+          }
+          .brand{flex:1;min-width:0}
+          .brand b{font-size:14.5px;letter-spacing:.6px;animation:djNameColor 1.5s linear infinite}
+          @keyframes djNameColor{
+            0%{color:var(--red);text-shadow:0 0 12px var(--red)}
+            20%{color:var(--yellow);text-shadow:0 0 12px var(--yellow)}
+            40%{color:var(--green);text-shadow:0 0 12px var(--green)}
+            60%{color:var(--cyan);text-shadow:0 0 12px var(--cyan)}
+            80%{color:var(--blue);text-shadow:0 0 12px var(--blue)}
+            100%{color:var(--red);text-shadow:0 0 12px var(--red)}
+          }
+          .brand small{display:block;color:#94a3b8;font-size:9.5px}
+          .bar{display:flex;gap:5px;padding:5px 6px;background:rgba(5,9,20,.9);border-bottom:1px solid #ffffff22;flex:0 0 auto}
+          .bar input{flex:1;min-width:0;background:#080c17;border:1.5px solid var(--cyan);border-radius:8px;padding:6px 8px;color:#fff;font-size:10.5px;box-shadow:0 0 10px rgba(0,255,240,.35) inset}
+          .bar button{border:none;border-radius:8px;padding:0 10px;font-weight:900;font-size:10px;background:linear-gradient(135deg,var(--yellow),var(--red),var(--purple));background-size:200% 200%;color:#000;cursor:pointer;animation:btnRainbow 1.2s linear infinite}
+          @keyframes btnRainbow{0%{background-position:0% 50%;box-shadow:0 0 10px var(--yellow)}50%{background-position:100% 50%;box-shadow:0 0 18px var(--red)}100%{background-position:0% 50%;box-shadow:0 0 10px var(--yellow)}}
+          main{flex:1 1 auto;overflow:hidden;padding:6px;display:grid;grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(2,1fr);gap:6px}
+          .card{background:linear-gradient(180deg,rgba(12,18,34,.94),rgba(4,7,15,.96));border:2.5px solid #fff;border-radius:14px;padding:6px;display:flex;flex-direction:column;gap:4px;position:relative;overflow:hidden;animation:liveDjCard 1.8s linear infinite}
+          @keyframes liveDjCard{
+            0%{border-color:var(--red);box-shadow:0 0 14px var(--red),inset 0 0 16px rgba(255,43,43,.28)}
+            20%{border-color:var(--yellow);box-shadow:0 0 20px var(--yellow),inset 0 0 18px rgba(255,234,0,.3)}
+            40%{border-color:var(--green);box-shadow:0 0 20px var(--green),inset 0 0 18px rgba(34,197,94,.3)}
+            60%{border-color:var(--cyan);box-shadow:0 0 20px var(--cyan),inset 0 0 18px rgba(0,255,240,.32)}
+            80%{border-color:var(--blue);box-shadow:0 0 20px var(--blue),inset 0 0 18px rgba(0,180,255,.32)}
+            100%{border-color:var(--red);box-shadow:0 0 14px var(--red),inset 0 0 16px rgba(255,43,43,.28)}
+          }
+          .card.c1{animation-delay:0s}
+          .card.c2{animation-delay:.4s}
+          .card.c3{animation-delay:.8s}
+          .card.c4{animation-delay:1.2s}
+          .card.calling{animation:callStrobe .18s infinite alternate !important}
+          @keyframes callStrobe{from{filter:brightness(1)}to{filter:brightness(1.7) saturate(1.5)}}
+          .card-top{display:flex;align-items:center;gap:3px}
+          .id-pill{background:#fff;color:#000;font-weight:900;font-size:9.5px;padding:2px 5px;border-radius:5px;animation:pillFlash 1s infinite alternate}
+          @keyframes pillFlash{from{background:var(--yellow);box-shadow:0 0 6px var(--yellow)}to{background:var(--cyan);box-shadow:0 0 12px var(--cyan)}}
+          .st-dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);animation:dotBeat .5s infinite alternate}
+          @keyframes dotBeat{from{transform:scale(.85);opacity:.7}to{transform:scale(1.25);opacity:1}}
+          .st-txt{font-size:8.5px;color:#e2e8f0;flex:1;font-weight:700}
+          .group-row{display:flex;align-items:center;gap:5px;padding:1px 0}
+          .avatars span{width:19px;height:19px;border-radius:50%;border:1.5px solid #fff;display:inline-grid;place-items:center;font-size:8px;font-weight:800;margin-left:-6px;color:#000}
+          .avatars span:nth-child(1){background:var(--yellow)}
+          .avatars span:nth-child(2){background:var(--cyan)}
+          .group-info{flex:1;min-width:0}
+          .group-info small{font-size:8.5px;color:#cbd5e1;font-weight:600}
+          .tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:3.5px;flex:1;min-height:48px}
+          .tile{border-radius:7px;background:linear-gradient(135deg,#182238,#090e1a);border:1px solid #ffffff44;display:grid;place-items:center;position:relative;animation:tileGlow 2s infinite alternate}
+          @keyframes tileGlow{0%{box-shadow:inset 0 0 10px rgba(255,43,43,.25)}50%{box-shadow:inset 0 0 14px rgba(0,255,240,.3)}100%{box-shadow:inset 0 0 10px rgba(255,234,0,.25)}}
+          .tile-badge{font-size:7.5px;color:#fff;background:rgba(0,0,0,.6);padding:1px 5px;border-radius:4px;border:1px solid #ffffff33}
+          .edit-pill{position:absolute;right:2px;bottom:2px;background:#000;color:#fff;font-size:6.5px;font-weight:800;padding:2px 4px;border-radius:4px;border:1px solid var(--cyan);box-shadow:0 0 6px var(--cyan);cursor:pointer}
+          .hangup-row{display:flex;justify-content:center}
+          .hangup-btn{width:26px;height:26px;border-radius:50%;border:none;background:radial-gradient(circle,#ff5555,#b00000);color:#fff;font-size:12px;box-shadow:0 0 14px var(--red);cursor:pointer;animation:hangBeat 1s infinite alternate}
+          @keyframes hangBeat{from{box-shadow:0 0 8px var(--red)}to{box-shadow:0 0 20px var(--red),0 0 30px var(--yellow)}}
+          .card-actions{display:grid;grid-template-columns:1fr 1fr;gap:3.5px}
+          .btn-call,.btn-mic{border:none;border-radius:7px;padding:5px 2px;font-weight:900;font-size:8.5px;color:#fff;cursor:pointer}
+          .btn-call{background:linear-gradient(135deg,#00e676,#00701a);animation:callGlow .8s infinite alternate}
+          @keyframes callGlow{from{box-shadow:0 0 8px #00e676}to{box-shadow:0 0 18px #00e676,0 0 26px var(--yellow)}}
+          .btn-mic{background:linear-gradient(135deg,#00b4ff,#0039cb);animation:micGlow .9s infinite alternate}
+          @keyframes micGlow{from{box-shadow:0 0 8px var(--blue)}to{box-shadow:0 0 18px var(--cyan),0 0 26px var(--blue)}}
+          footer{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:5px 6px;background:rgba(5,8,18,.94);border-top:3px solid;border-image:linear-gradient(90deg,var(--red),var(--yellow),var(--green),var(--cyan),var(--blue),var(--purple),var(--red)) 1;animation:footerDisco 1.4s linear infinite;flex:0 0 auto}
+          @keyframes footerDisco{0%{box-shadow:0 -4px 14px var(--red)}33%{box-shadow:0 -4px 20px var(--cyan)}66%{box-shadow:0 -4px 20px var(--yellow)}100%{box-shadow:0 -4px 14px var(--red)}}
+          .fbtn{border:1.5px solid #ffffff33;border-radius:9px;padding:4px 1px;background:#0d1424;color:#cbd5e1;font-weight:800;font-size:7.5px;display:flex;flex-direction:column;align-items:center;cursor:pointer;transition:.15s}
+          .fbtn:active{transform:scale(.94)}
+          .fbtn.green{background:linear-gradient(135deg,#00e676,#00701a);color:#fff;border:none;animation:callAllPulse .6s infinite alternate}
+          @keyframes callAllPulse{from{box-shadow:0 0 10px #00e676}to{box-shadow:0 0 24px #00e676,0 0 34px var(--cyan)}}
+          .fbtn.red{background:linear-gradient(135deg,#ff2b2b,#8f0000);color:#fff;border:none;animation:endAllPulse .6s infinite alternate}
+          @keyframes endAllPulse{from{box-shadow:0 0 10px var(--red)}to{box-shadow:0 0 24px var(--red),0 0 34px var(--yellow)}}
+          </style>
+          </head>
+          <body>
+          <header>
+            <div class="logo">
+              <img src="applogo.png" onerror="this.onerror=null;this.src='applogo.jpg';" alt="logo">
+            </div>
+            <div class="brand">
+              <b>DJ RIFAT ••••</b>
+              <small>● LIVE DJ 4 SESSION MULTI CALL</small>
+            </div>
+          </header>
+          <div class="bar">
+            <input id="globalLink" placeholder="গ্রুপের লিংক দিন — https://m.me/j/XXXX/">
+            <button id="applyAll">SET ALL</button>
+          </div>
+          <main id="grid"></main>
+          <footer>
+            <button class="fbtn" id="autoSync">↻<br>AUTO</button>
+            <button class="fbtn" id="speakerBtn">🔊<br>SPEAKER</button>
+            <button class="fbtn" id="settingsBtn">⚙<br>SET</button>
+            <button class="fbtn green" id="callAllBtn">📞<br>CALL ALL</button>
+            <button class="fbtn red" id="endAllBtn">📵<br>END ALL</button>
+          </footer>
+          <script>
+          const CLS=['c1','c2','c3','c4'];
+          let ids=[
+            {id:1, email:'', link:'', status:'idle'},
+            {id:2, email:'', link:'', status:'idle'},
+            {id:3, email:'', link:'', status:'idle'},
+            {id:4, email:'', link:'', status:'idle'}
+          ];
+          function render(){
+            const g=document.getElementById('grid'); g.innerHTML='';
+            ids.forEach((it,i)=>{
+              const c=document.createElement('div');
+              c.className='card '+CLS[i]+(it.status==='calling'?' calling':'');
+              c.dataset.id=it.id;
+              c.innerHTML=`
+                <div class="card-top">
+                  <span class="id-pill">ID ${it.id}</span>
+                  <span class="st-dot"></span>
+                  <span class="st-txt">${it.status==='calling'?'LIVE CALL':'READY'}</span>
+                </div>
+                <div class="group-row">
+                  <div class="avatars"><span>1</span><span>2</span></div>
+                  <div class="group-info"><small>4 people</small></div>
+                </div>
+                <div class="tiles">
+                  <div class="tile"><span class="tile-badge">ID ${it.id}</span></div>
+                  <div class="tile"><span class="tile-badge">Voice</span></div>
+                  <div class="tile"><span class="tile-badge">Live</span></div>
+                  <div class="tile"><button class="edit-pill" data-a="edit">EDIT ON</button></div>
+                </div>
+                <div class="hangup-row"><button class="hangup-btn" data-a="hangup">📵</button></div>
+                <div class="card-actions">
+                  <button class="btn-call" data-a="call">📞 CALL</button>
+                  <button class="btn-mic" data-a="mic">🎤 MIC ON</button>
+                </div>`;
+              g.appendChild(c);
+            });
+          }
+          document.getElementById('applyAll').onclick=()=>{
+            const v=document.getElementById('globalLink').value.trim();
+            if(!v) return alert('আগে গ্রুপের লিংক দিন!');
+            ids.forEach(it=>it.link=v);
+            render();
+          };
+          function startSlot(it){
+            it.status='calling'; render();
+            if(window.AndroidBridge && AndroidBridge.openSlot){
+              AndroidBridge.openSlot(it.id, it.link, it.email);
+            }
+          }
+          document.getElementById('grid').addEventListener('click',e=>{
+            const b=e.target.closest('[data-a]'); if(!b) return;
+            const id=+b.closest('.card').dataset.id;
+            const it=ids.find(x=>x.id===id);
+            if(b.dataset.a==='edit' || b.dataset.a==='call') startSlot(it);
+            if(b.dataset.a==='hangup'){ it.status='idle'; render(); if(window.AndroidBridge) AndroidBridge.endAll(); }
+          });
+          document.getElementById('callAllBtn').onclick=()=>{
+            const v=document.getElementById('globalLink').value.trim();
+            if(v) ids.forEach(it=>it.link=v);
+            ids.forEach(it=>{ startSlot(it); });
+          };
+          document.getElementById('endAllBtn').onclick=()=>{
+            ids.forEach(it=>it.status='idle'); render();
+            if(window.AndroidBridge && AndroidBridge.endAll) AndroidBridge.endAll();
+          };
+          render();
+          </script>
+          </body>
+          </html>
+          EOF
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.5
+
+      - name: Build Debug APK
+        run: |
+          gradle wrapper --gradle-version 8.5
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DJ-RIFAT-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
